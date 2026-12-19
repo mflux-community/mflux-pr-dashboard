@@ -1,0 +1,54 @@
+name: PR dashboard
+
+# Standalone version. Reads PRs from vars.SOURCE_REPO and publishes the PNG branch and the
+# discussion body to vars.PUBLISH_REPO. The publish token is a PAT because the default
+# GITHUB_TOKEN of this repo cannot write to another repo.
+#
+# Settings > Secrets and variables > Actions:
+#   secret DASHBOARD_TOKEN         PAT: contents + discussions write on PUBLISH_REPO
+#   var    SOURCE_REPO             default mflux-community/mflux
+#   var    PUBLISH_REPO            default mflux-community/mflux
+#   var    DASHBOARD_DISCUSSION_ID test discussion node ID (leave empty to find-or-create by title)
+#   var    DASHBOARD_TITLE         default "PR Dashboard (test)"
+#   var    DASHBOARD_BRANCH        default pr-dashboard-test
+#   var    SCHEDULE_ENABLED        "true" to turn on the 15-minute schedule
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Never cancel a run mid-publish; publishers never overlap.
+concurrency:
+  group: pr-dashboard
+  cancel-in-progress: false
+
+jobs:
+  dashboard:
+    if: github.event_name == 'workflow_dispatch' || vars.SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d  # v10.0.0
+        with:
+          version: "0.12.4"
+      - run: uv sync --locked --no-dev
+
+      - name: Generate and publish
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          SOURCE_REPO: ${{ vars.SOURCE_REPO || 'mflux-community/mflux' }}
+          PUBLISH_REPO: ${{ vars.PUBLISH_REPO || 'mflux-community/mflux' }}
+          DASHBOARD_DISCUSSION_ID: ${{ vars.DASHBOARD_DISCUSSION_ID }}
+          DASHBOARD_TITLE: ${{ vars.DASHBOARD_TITLE || 'PR Dashboard (test)' }}
+          DASHBOARD_BRANCH: ${{ vars.DASHBOARD_BRANCH || 'pr-dashboard-test' }}
+        run: |
+          out="$(mktemp -d)"
+          uv run python scripts/pr_dashboard/generate.py --repo "$SOURCE_REPO" --out "$out"
+          args=(--repo "$PUBLISH_REPO" --out "$out" --title "$DASHBOARD_TITLE" --branch "$DASHBOARD_BRANCH")
+          [ -z "$DASHBOARD_DISCUSSION_ID" ] || args+=(--discussion-id "$DASHBOARD_DISCUSSION_ID")
+          uv run python scripts/pr_dashboard/publish.py "${args[@]}"

@@ -1,0 +1,30 @@
+name: New contributor alert
+
+# Standalone test version: post the alert for one PR by hand. The live trigger
+# (pull_request_target on opened fork PRs) must run inside mflux, so it stays there.
+# Needs secret DASHBOARD_TOKEN (PAT with discussions write) and var NEW_CONTRIBUTORS_DISCUSSION_ID.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number in SOURCE_REPO
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Post alert
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          SOURCE_REPO: ${{ vars.SOURCE_REPO || 'mflux-community/mflux' }}
+          NEW_CONTRIBUTORS_DISCUSSION_ID: ${{ vars.NEW_CONTRIBUTORS_DISCUSSION_ID }}
+          MAINTAINER_LOGINS: ${{ vars.MAINTAINER_LOGINS }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 scripts/new_contributor_alert.py --repo "$SOURCE_REPO" --pr "$PR_NUMBER"

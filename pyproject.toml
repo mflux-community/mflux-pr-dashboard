@@ -1,0 +1,31 @@
+[project]
+name = "mflux-pr-dashboard"
+version = "0.1.0"
+description = "PR dashboard, label hygiene and new-contributor alert for mflux. Standalone copy for fast iteration."
+requires-python = ">=3.11"
+dependencies = ["matplotlib>=3.8"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+indent-width = 4
+target-version = "py311"
+respect-gitignore = true
+
+[tool.ruff.lint]
+select = ["BLE", "E4", "E7", "E9", "F", "I", "ICN", "LOG", "PERF", "W"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+addopts = "-v --tb=short"
+markers = ["fast: marks tests as fast (no network)"]

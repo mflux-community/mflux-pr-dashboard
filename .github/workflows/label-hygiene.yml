@@ -1,0 +1,35 @@
+name: Label hygiene
+
+# Standalone version. Reconciles fixes-requested / waiting-author / ready-to-merge on the PRs of
+# vars.SOURCE_REPO. Dry run unless vars.LABELS_APPLY is "true". Needs secret DASHBOARD_TOKEN: a PAT
+# with pull-requests + issues write on SOURCE_REPO. The default GITHUB_TOKEN of this repo cannot
+# write to another repo. The master copy of this logic and its trusted triggers is in mflux.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: label-hygiene
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.event_name == 'workflow_dispatch' || vars.SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reconcile labels
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          SOURCE_REPO: ${{ vars.SOURCE_REPO || 'mflux-community/mflux' }}
+          APPLY: ${{ vars.LABELS_APPLY }}
+        run: |
+          flag=""
+          [ "$APPLY" = "true" ] && flag="--apply"
+          python3 scripts/label_hygiene.py --repo "$SOURCE_REPO" $flag
