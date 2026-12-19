@@ -1,8 +1,8 @@
 """Publish the generated PR dashboard to GitHub.
 
 Writes the PNG to a single-commit orphan branch (default `pr-dashboard`) via the Git Data
-API, then updates the body of the "PR Dashboard" discussion to embed the image plus
-a markdown table fallback. GitHub's GraphQL API has no pin mutation, so a maintainer pins
+API, then updates the body of the "PR Dashboard" discussion to embed the image
+only (no Markdown table). GitHub's GraphQL API has no pin mutation, so a maintainer pins
 the discussion once by hand in the web UI. This is the WRITE step; generate.py is read-only.
 
 Used by the scheduled workflow and by `just pr-dashboard-publish`. Requires a token with
@@ -158,8 +158,7 @@ def find_or_create_discussion(repo: str, title: str) -> str:
     category = next((c["id"] for c in categories if c["name"] == "Announcements & Releases"), categories[0]["id"])
     body = (
         "Live single-screen snapshot of open pull requests, refreshed by the `PR dashboard` "
-        "workflow. The image and table below update in place.\n\n"
-        "_Bot comments (CodeRabbit, Greptile) are advisory. Human approval + green required CI = merge._"
+        "workflow. The image and table below update in place."
     )
     created = gh_graphql(
         """
@@ -185,17 +184,15 @@ def main() -> int:
 
     out = Path(args.out)
     png = out / "pr-dashboard.png"
-    md = (out / "pr-dashboard.md").read_text(encoding="utf-8")
     if not png.exists():
         print(f"::error::{png} not found; run generate.py first", file=sys.stderr)
         return 1
 
     discussion_id = args.discussion_id or find_or_create_discussion(args.repo, args.title)
     sha = publish_image(args.repo, png, args.branch)
-    # Pin the image to the commit, not the branch: if the discussion update later fails,
-    # the old table keeps matching the old image instead of pointing at newer branch bytes.
+    # Pin the image to the commit, not the branch, so the post always shows the exact image published.
     raw = f"https://raw.githubusercontent.com/{args.repo}/{sha}/pr-dashboard.png"
-    body = f"![mflux PR dashboard]({raw})\n\n{md}"
+    body = f"![mflux PR dashboard]({raw})"
     url = update_discussion(discussion_id, body)
     print(f"published {sha[:12]} → {url}")
     return 0

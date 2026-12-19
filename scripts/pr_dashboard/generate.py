@@ -43,11 +43,11 @@ def gh_json(args: list[str]) -> object:
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-def days_since(iso: str | None, now: datetime) -> int:
+def hours_since(iso: str | None, now: datetime) -> int:
     if not iso:
         return 0
     then = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-    return max(0, (now - then).days)
+    return max(0, int((now - then).total_seconds() // 3600))
 
 
 def check_state(entry: dict) -> str:
@@ -128,7 +128,7 @@ def derive_ci(rollup: list[dict]) -> tuple[str, str]:
     if "skipped" in states:
         return YELLOW, "skipped"
     if all(s == "success" for s in states):
-        return GREEN, "passing"
+        return GREEN, "pass"
     if "cancelled" in states:
         return YELLOW, "cancelled"
     return GREY, "unknown"
@@ -166,6 +166,30 @@ def pr_changes_addressed(repo: str, number: int) -> bool:
     return changes_addressed(detail.get("latestReviews") or [], detail.get("commits") or [])
 
 
+def rank_commenters(comments: list[dict], reviews: list[dict], author: str) -> list[str]:
+    """Human commenters on a PR, most frequent first, ties broken by who commented first.
+    Counts issue comments and review submissions. The PR author and bots are left out."""
+    events = [(c.get("createdAt") or "", c) for c in comments] + [(r.get("submittedAt") or "", r) for r in reviews]
+    counts: dict[str, int] = {}
+    first: dict[str, str] = {}
+    for when, item in sorted(events, key=lambda e: e[0]):
+        login = (item.get("author") or {}).get("login", "")
+        if not login or login == author or is_bot_login(login):
+            continue
+        counts[login] = counts.get(login, 0) + 1
+        first.setdefault(login, when)
+    return sorted(counts, key=lambda name: (-counts[name], first[name]))
+
+
+def pr_reviewers(repo: str, number: int, author: str) -> list[str]:
+    """Fetch comments and reviews for one PR. Done per PR for the same GraphQL node limit reason."""
+    try:
+        detail = gh_json(["pr", "view", str(number), "-R", repo, "--json", "comments,reviews"]) or {}
+    except RuntimeError:
+        return []
+    return rank_commenters(detail.get("comments") or [], detail.get("reviews") or [], author)
+
+
 def derive_waiting(ci_label: str, review: str, labels: list[str], draft: bool, addressed: bool = False) -> str:
     if draft:
         return "draft"
@@ -175,7 +199,7 @@ def derive_waiting(ci_label: str, review: str, labels: list[str], draft: bool, a
     if ci_label in {"failing", "unknown"}:
         return "author (CI)"
     if review == "CHANGES_REQUESTED" or "fixes-requested" in labels:
-        return "re-review" if addressed else "author (changes)"
+        return "re-review" if addressed else "dev changes"
     if review == "APPROVED":
         return "READY TO MERGE"
     if "waiting-author" in labels:
@@ -196,7 +220,7 @@ def collect(repo: str, now: datetime) -> dict:
             "1000",
             "--json",
             "number,title,author,createdAt,updatedAt,isDraft,reviewDecision,labels,"
-            "additions,deletions,changedFiles,headRepositoryOwner,url,statusCheckRollup",
+            "headRepositoryOwner,url,statusCheckRollup",
         ]
     )
     rows = []
@@ -212,33 +236,23 @@ def collect(repo: str, now: datetime) -> dict:
                 "number": pr["number"],
                 "title": pr["title"],
                 "author": pr["author"]["login"],
-                "age": days_since(pr.get("createdAt"), now),
-                "last": days_since(pr.get("updatedAt"), now),
+                "created": pr.get("createdAt") or "",
+                "age": hours_since(pr.get("createdAt"), now),
+                "last": hours_since(pr.get("updatedAt"), now),
                 "draft": pr.get("isDraft", False),
                 "ci_color": ci_color,
                 "ci_label": ci_label,
                 "review": review,
                 "waiting": waiting,
-                "adds": pr.get("additions", 0),
-                "dels": pr.get("deletions", 0),
-                "files": pr.get("changedFiles", 0),
+                "reviewers": pr_reviewers(repo, pr["number"], pr["author"]["login"]),
                 "labels": labels,
                 "url": pr.get("url", ""),
                 "fork": (pr.get("headRepositoryOwner") or {}).get("login", ""),
             }
         )
 
-    order = {
-        "READY TO MERGE": 0,
-        "reviewer": 1,
-        "re-review": 1,
-        "author (changes)": 2,
-        "author (CI)": 3,
-        "author": 3,
-        "CI / approval": 4,
-        "draft": 5,
-    }
-    rows.sort(key=lambda r: (order.get(r["waiting"], 5), -r["age"]))
+    # Newest first, like GitHub's default PR view.
+    rows.sort(key=lambda r: r["created"], reverse=True)
 
     main_run = gh_json(
         [
@@ -260,14 +274,14 @@ def collect(repo: str, now: datetime) -> dict:
         concl = (main_run[0].get("conclusion") or "").lower()
         main_color = {"success": GREEN, "failure": RED, "cancelled": YELLOW}.get(concl, GREY)
         main_label = concl or "in progress"
-        main_when = days_since(main_run[0].get("createdAt"), now)
+        main_when = hours_since(main_run[0].get("createdAt"), now)
     else:
         main_color, main_label, main_when = GREY, "no run", 0
 
     counts = {
         "open": len(rows),
         "ready": sum(r["waiting"] == "READY TO MERGE" for r in rows),
-        "author": sum(r["waiting"].startswith("author") for r in rows),
+        "author": sum(r["waiting"].startswith("author") or r["waiting"] == "dev changes" for r in rows),
         "reviewer": sum(r["waiting"] in {"reviewer", "re-review"} for r in rows),
         "ci": sum(r["waiting"] == "CI / approval" for r in rows),
     }
@@ -306,7 +320,7 @@ def render_png(data: dict, path: Path) -> None:
     row_h = 0.42
     header_h = 1.7
     col_h = 0.46
-    footer_h = 0.7
+    footer_h = 0.2
     height = header_h + col_h + max(n, 1) * row_h + footer_h
     fig = plt.figure(figsize=(15, height), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
@@ -328,9 +342,6 @@ def render_png(data: dict, path: Path) -> None:
     if data.get("partial"):
         summary += "   ·   PARTIAL (1000 cap)"
     ax.text(2, top - 1.05, summary, fontsize=10, color=INK, va="center")
-    m = data["main"]
-    ax.plot([2.6], [top - 1.45], marker="o", markersize=9, color=m["color"])
-    ax.text(4, top - 1.45, f"main: {m['label']} (last run {m['age']}d ago)", fontsize=10, color=MUTED, va="center")
 
     cols = [
         (2, "#"),
@@ -341,11 +352,11 @@ def render_png(data: dict, path: Path) -> None:
         (89, "CI"),
         (100, "REVIEW"),
         (113, "WAITING ON"),
+        (130, "REVIEWER(S)"),
     ]
     y = top - header_h - 0.28
     for x, label in cols:
         ax.text(x, y, label, fontsize=9, fontweight="bold", color=MUTED, va="center")
-    ax.text(148, y, "SIZE", fontsize=9, fontweight="bold", color=MUTED, va="center", ha="right")
     y -= 0.18
     ax.plot([2, 148], [y, y], color="#d0d7de", linewidth=0.8)
 
@@ -361,8 +372,8 @@ def render_png(data: dict, path: Path) -> None:
         title = trunc(r["title"], 50) + (" [draft]" if r["draft"] else "")
         ax.text(8, cy, title, fontsize=10, color=INK, va="center", parse_math=False)
         ax.text(60, cy, trunc(r["author"], 14), fontsize=10, color=MUTED, va="center", parse_math=False)
-        ax.text(76, cy, f"{r['age']}d", fontsize=10, color=MUTED, va="center")
-        ax.text(82, cy, f"{r['last']}d", fontsize=10, color=MUTED, va="center")
+        ax.text(76, cy, f"{r['age']}h", fontsize=10, color=MUTED, va="center")
+        ax.text(82, cy, f"{r['last']}h", fontsize=10, color=MUTED, va="center")
         ax.plot([89.6], [cy], marker="o", markersize=8, color=r["ci_color"])
         ax.text(91, cy, r["ci_label"], fontsize=9, color=INK, va="center")
         ax.text(100, cy, REVIEW_WORD.get(r["review"], r["review"]), fontsize=9, color=INK, va="center")
@@ -375,18 +386,10 @@ def render_png(data: dict, path: Path) -> None:
             fontweight="bold" if ready else "normal",
             va="center",
         )
-        ax.text(148, cy, f"+{r['adds']}/-{r['dels']} {r['files']}f", fontsize=8, color=MUTED, va="center", ha="right")
+        ax.text(130, cy, trunc(", ".join(r["reviewers"]), 24), fontsize=8, color=MUTED, va="center", parse_math=False)
 
-    foot_y = y - max(n, 1) * row_h - 0.35
-    ax.plot([2, 148], [foot_y + 0.18, foot_y + 0.18], color="#d0d7de", linewidth=0.8)
-    ax.text(
-        2,
-        foot_y - 0.1,
-        "Bot comments (CodeRabbit, Greptile) are advisory. Human approval + green required CI = merge.",
-        fontsize=8.5,
-        color=MUTED,
-        va="center",
-    )
+    sep_y = y - max(n, 1) * row_h
+    ax.plot([0, 150], [sep_y, sep_y], color="#d0d7de", linewidth=1)
 
     fig.savefig(path, dpi=100, facecolor=PAPER)
     plt.close(fig)
@@ -402,14 +405,13 @@ def render_html(data: dict, path: Path) -> None:
             f"<td><a href='{html.escape(r['url'])}'>#{r['number']}</a></td>"
             f"<td>{html.escape(trunc(r['title'], 70))}{' [draft]' if r['draft'] else ''}</td>"
             f"<td>{html.escape(r['author'])}</td>"
-            f"<td>{r['age']}d</td><td>{r['last']}d</td>"
+            f"<td>{r['age']}h</td><td>{r['last']}h</td>"
             f"<td><span class='dot' style='background:{r['ci_color']}'></span>{html.escape(r['ci_label'])}</td>"
             f"<td>{html.escape(REVIEW_WORD.get(r['review'], r['review']))}</td>"
             f"<td class='{'ready' if ready else ''}'>{html.escape(r['waiting'])}</td>"
-            f"<td>+{r['adds']}/-{r['dels']} {r['files']}f</td>"
+            f"<td>{html.escape(', '.join(r['reviewers']))}</td>"
             "</tr>"
         )
-    m = data["main"]
     doc = f"""<!doctype html><html lang='en'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>mflux PR dashboard</title><style>
@@ -423,25 +425,24 @@ th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid #d0d7de;font-siz
 th{{color:#57606a;font-size:11px;text-transform:uppercase}}
 td.ready{{color:#2da44e;font-weight:700}} a{{color:#0969da;text-decoration:none}}
 .scroll{{overflow-x:auto}} footer{{margin-top:16px;color:#57606a;font-size:12px}}
-</style></head><body>
+</style><script>setTimeout(function(){{location.reload()}},300000)</script></head><body>
 <h1>mflux PR dashboard</h1>
 <div class='meta'>{html.escape(data["repo"])} · generated {html.escape(data["generated"])} UTC</div>
 <div class='summary'>{c["open"]} open · {c["ready"]} ready to merge · {c["author"]} waiting on author · {c["reviewer"]} waiting on reviewer · {c["ci"]} blocked on CI/approval</div>
-<div><span class='dot' style='background:{m["color"]}'></span>main: {html.escape(m["label"])} (last run {m["age"]}d ago)</div>
-<div class='scroll'><table><thead><tr><th>#</th><th>Title</th><th>Author</th><th>Age</th><th>Last</th><th>CI</th><th>Review</th><th>Waiting on</th><th>Size</th></tr></thead>
+<div class='scroll'><table><thead><tr><th>#</th><th>Title</th><th>Author</th><th>Age</th><th>Last</th><th>CI</th><th>Review</th><th>Waiting on</th><th>Reviewer(s)</th></tr></thead>
 <tbody>{"".join(rows_html) if rows_html else "<tr><td colspan='9'>No open pull requests.</td></tr>"}</tbody></table></div>
-<footer>Bot comments (CodeRabbit, Greptile) are advisory. Human approval + green required CI = merge.</footer>
+<hr style='border:0;border-top:1px solid #d0d7de;margin:0'>
+
 </body></html>"""
     path.write_text(doc, encoding="utf-8")
 
 
 def render_md(data: dict, path: Path) -> None:
     c = data["counts"]
-    m = data["main"]
     lines = [
         f"**{c['open']} open** · {c['ready']} ready to merge · {c['author']} waiting on author "
         f"· {c['reviewer']} waiting on reviewer · {c['ci']} blocked on CI/approval",
-        f"main: **{m['label']}** (last run {m['age']}d ago) · generated {data['generated']} UTC",
+        f"generated {data['generated']} UTC",
         "",
         "| # | Title | Author | Age | CI | Review | Waiting on |",
         "|---|---|---|---|---|---|---|",
@@ -449,12 +450,11 @@ def render_md(data: dict, path: Path) -> None:
     for r in data["rows"]:
         title = md_escape(trunc(r["title"], 60))
         lines.append(
-            f"| [#{r['number']}]({r['url']}) | {title} | {r['author']} | {r['age']}d "
+            f"| [#{r['number']}]({r['url']}) | {title} | {r['author']} | {r['age']}h "
             f"| {r['ci_label']} | {REVIEW_WORD.get(r['review'], r['review'])} | {r['waiting']} |"
         )
     if not data["rows"]:
         lines.append("| — | No open pull requests. | | | | | |")
-    lines += ["", "_Bot comments (CodeRabbit, Greptile) are advisory. Human approval + green required CI = merge._"]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 

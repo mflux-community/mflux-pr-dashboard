@@ -26,8 +26,8 @@ def test_newer_success_supersedes_older_failure():
     rollup = _rollup()
     old = {**rollup[0], "conclusion": "FAILURE", "startedAt": "2026-01-01T00:00:00Z"}
     rollup[0] = {**rollup[0], "startedAt": "2026-01-02T00:00:00Z"}
-    assert generate.derive_ci([old, *rollup])[1] == "passing"
-    assert generate.derive_ci([*rollup, old])[1] == "passing"
+    assert generate.derive_ci([old, *rollup])[1] == "pass"
+    assert generate.derive_ci([*rollup, old])[1] == "pass"
 
 
 @pytest.mark.fast
@@ -124,7 +124,7 @@ def test_push_after_a_change_request_means_waiting_on_the_reviewer():
     reviews = [_review("maintainer", "CHANGES_REQUESTED", "2026-12-19T15:00:00Z")]
     commits = [{"committedDate": "2026-12-19T20:00:00Z"}]
     assert generate.changes_addressed(reviews, commits)
-    assert generate.derive_waiting("passing", "CHANGES_REQUESTED", [], False, True) == "re-review"
+    assert generate.derive_waiting("pass", "CHANGES_REQUESTED", [], False, True) == "re-review"
 
 
 @pytest.mark.fast
@@ -132,7 +132,7 @@ def test_change_request_newer_than_the_last_push_waits_on_the_author():
     reviews = [_review("maintainer", "CHANGES_REQUESTED", "2026-12-19T21:00:00Z")]
     commits = [{"committedDate": "2026-12-19T20:00:00Z"}]
     assert not generate.changes_addressed(reviews, commits)
-    assert generate.derive_waiting("passing", "CHANGES_REQUESTED", [], False, False) == "author (changes)"
+    assert generate.derive_waiting("pass", "CHANGES_REQUESTED", [], False, False) == "dev changes"
 
 
 @pytest.mark.fast
@@ -146,3 +146,43 @@ def test_bot_change_requests_and_later_human_approval_are_ignored():
         _review("maintainer", "APPROVED", "2026-12-19T22:00:00Z"),
     ]
     assert not generate.changes_addressed(reviews, commits)
+
+
+def test_rank_commenters_orders_by_count_then_first_comment():
+    def item(login, when):
+        return {"author": {"login": login}, "createdAt": when, "submittedAt": when}
+
+    comments = [item("bob", "2026-01-02"), item("carol", "2026-01-03"), item("me", "2026-01-01")]
+    reviews = [item("alice", "2026-01-04"), item("bob", "2026-01-05"), item("coderabbitai", "2026-01-01")]
+    # bob has 2; carol and alice have 1 each, carol commented first. Author and bot are dropped.
+    assert generate.rank_commenters(comments, reviews, "me") == ["bob", "carol", "alice"]
+
+
+publish_site = _load("publish_site")
+
+
+@pytest.mark.fast
+def test_site_branch_with_foreign_file_is_refused(monkeypatch):
+    def fake_api(method, path, payload=None):
+        if "git/ref/" in path:
+            return {"object": {"sha": "c1"}}
+        if "git/commits/" in path:
+            return {"tree": {"sha": "t1"}}
+        return {"tree": [{"path": "README.md", "type": "blob"}], "truncated": False}
+
+    monkeypatch.setattr(publish_site, "gh_api", fake_api)
+    with pytest.raises(RuntimeError, match="not site files"):
+        publish_site.validated_branch_sha("o/r", "main")
+
+
+@pytest.mark.fast
+def test_site_branch_with_only_site_files_is_accepted(monkeypatch):
+    def fake_api(method, path, payload=None):
+        if "git/ref/" in path:
+            return {"object": {"sha": "c1"}}
+        if "git/commits/" in path:
+            return {"tree": {"sha": "t1"}}
+        return {"tree": [{"path": n, "type": "blob"} for n in sorted(publish_site.ALLOWED)], "truncated": False}
+
+    monkeypatch.setattr(publish_site, "gh_api", fake_api)
+    assert publish_site.validated_branch_sha("o/r", "b") == "c1"

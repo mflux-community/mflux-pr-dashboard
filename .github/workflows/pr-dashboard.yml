@@ -11,10 +11,12 @@ name: PR dashboard
 #   var    DASHBOARD_DISCUSSION_ID test discussion node ID (leave empty to find-or-create by title)
 #   var    DASHBOARD_TITLE         default "PR Dashboard (test)"
 #   var    DASHBOARD_BRANCH        default pr-dashboard-test
-#   var    SCHEDULE_ENABLED        "true" to turn on the 15-minute schedule
+#   var    SITE_REPO               default mflux-dev/mflux-pr-dashboard (the PAT needs contents write there)
+#   var    SITE_BRANCH             default pr-dashboard-site-test (run `just site-setup` once for Pages)
+#   var    SCHEDULE_ENABLED        "true" to turn on the 10-minute schedule
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -46,9 +48,12 @@ jobs:
           DASHBOARD_DISCUSSION_ID: ${{ vars.DASHBOARD_DISCUSSION_ID }}
           DASHBOARD_TITLE: ${{ vars.DASHBOARD_TITLE || 'PR Dashboard (test)' }}
           DASHBOARD_BRANCH: ${{ vars.DASHBOARD_BRANCH || 'pr-dashboard-test' }}
+          SITE_REPO: ${{ vars.SITE_REPO || 'mflux-dev/mflux-pr-dashboard' }}
+          SITE_BRANCH: ${{ vars.SITE_BRANCH || 'pr-dashboard-site-test' }}
         run: |
           out="$(mktemp -d)"
           uv run python scripts/pr_dashboard/generate.py --repo "$SOURCE_REPO" --out "$out"
           args=(--repo "$PUBLISH_REPO" --out "$out" --title "$DASHBOARD_TITLE" --branch "$DASHBOARD_BRANCH")
           [ -z "$DASHBOARD_DISCUSSION_ID" ] || args+=(--discussion-id "$DASHBOARD_DISCUSSION_ID")
           uv run python scripts/pr_dashboard/publish.py "${args[@]}"
+          uv run python scripts/pr_dashboard/publish_site.py --repo "$SITE_REPO" --out "$out" --branch "$SITE_BRANCH"

@@ -21,7 +21,8 @@ just dashboard-publish   # push to the TEST discussion and branch from .env
 | Command | Does |
 | --- | --- |
 | `just dashboard` | Generate PNG, HTML, Markdown and JSON in `out/`. Read-only. |
-| `just dashboard-publish` | Generate and publish to the test target in `.env`. |
+| `just dashboard-publish` | Generate and publish to the test target in `.env`: PNG branch, discussion and the Pages site. |
+| `just site-setup` | One time. Turn on GitHub Pages for `SITE_REPO` from `SITE_BRANCH`. |
 | `just labels [pr]` | Dry run of label hygiene. |
 | `just labels-apply [pr]` | Write labels on real PRs in `SOURCE_REPO`. |
 | `just alert <pr> [--dry-run]` | Post a new-contributor alert to the test discussion. |
@@ -39,6 +40,10 @@ just dashboard-publish   # push to the TEST discussion and branch from .env
 | `scripts/new_contributor_alert.py` | inline script in `new-contributor-alert.yml` | Local twin for testing. |
 | `.github/workflows/*.yml` | `.github/workflows/` | Adapted: these read `vars.*` and need a PAT. |
 | `.claude/skills/mflux-approve-new-contributors` | `.cursor/skills/` | Copy. |
+
+## Site
+
+`dashboard-publish` also writes `index.html`, the PNG and the JSON to the branch `SITE_BRANCH` of `SITE_REPO`. GitHub Pages serves that branch. Run `just dashboard-publish`, then `just site-setup` once.
 
 ## GitHub Actions setup (optional)
 
