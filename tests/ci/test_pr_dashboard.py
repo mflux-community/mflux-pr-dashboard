@@ -156,3 +156,11 @@ def test_rank_commenters_orders_by_count_then_first_comment():
     reviews = [item("alice", "2026-01-04"), item("bob", "2026-01-05"), item("coderabbitai", "2026-01-01")]
     # bob has 2; carol and alice have 1 each, carol commented first. Author and bot are dropped.
     assert generate.rank_commenters(comments, reviews, "me") == ["bob", "carol", "alice"]
+
+
+@pytest.mark.fast
+def test_fmt_hours():
+    assert generate.fmt_hours(5) == "5h"
+    assert generate.fmt_hours(24) == "24h"
+    assert generate.fmt_hours(50) == "2d 2h"
+    assert generate.fmt_hours(48) == "2d 0h"

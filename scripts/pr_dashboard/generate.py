@@ -50,6 +50,14 @@ def hours_since(iso: str | None, now: datetime) -> int:
     return max(0, int((now - then).total_seconds() // 3600))
 
 
+def fmt_hours(hours: int) -> str:
+    """Format hours as 'N h' up to 24 h, then 'Nd Mh' (for example 50 -> '2d 2h')."""
+    if hours <= 24:
+        return f"{hours}h"
+    days, rest = divmod(hours, 24)
+    return f"{days}d {rest}h"
+
+
 def check_state(entry: dict) -> str:
     """Normalise one statusCheckRollup entry to success/failure/pending/other."""
     if "conclusion" in entry or "status" in entry:  # CheckRun
@@ -372,8 +380,8 @@ def render_png(data: dict, path: Path) -> None:
         title = trunc(r["title"], 50) + (" [draft]" if r["draft"] else "")
         ax.text(8, cy, title, fontsize=10, color=INK, va="center", parse_math=False)
         ax.text(60, cy, trunc(r["author"], 14), fontsize=10, color=MUTED, va="center", parse_math=False)
-        ax.text(76, cy, f"{r['age']}h", fontsize=10, color=MUTED, va="center")
-        ax.text(82, cy, f"{r['last']}h", fontsize=10, color=MUTED, va="center")
+        ax.text(76, cy, fmt_hours(r["age"]), fontsize=10, color=MUTED, va="center")
+        ax.text(82, cy, fmt_hours(r["last"]), fontsize=10, color=MUTED, va="center")
         ax.plot([89.6], [cy], marker="o", markersize=8, color=r["ci_color"])
         ax.text(91, cy, r["ci_label"], fontsize=9, color=INK, va="center")
         ax.text(100, cy, REVIEW_WORD.get(r["review"], r["review"]), fontsize=9, color=INK, va="center")
@@ -405,7 +413,7 @@ def render_html(data: dict, path: Path) -> None:
             f"<td><a href='{html.escape(r['url'])}'>#{r['number']}</a></td>"
             f"<td>{html.escape(trunc(r['title'], 70))}{' [draft]' if r['draft'] else ''}</td>"
             f"<td>{html.escape(r['author'])}</td>"
-            f"<td>{r['age']}h</td><td>{r['last']}h</td>"
+            f"<td>{fmt_hours(r['age'])}</td><td>{fmt_hours(r['last'])}</td>"
             f"<td><span class='dot' style='background:{r['ci_color']}'></span>{html.escape(r['ci_label'])}</td>"
             f"<td>{html.escape(REVIEW_WORD.get(r['review'], r['review']))}</td>"
             f"<td class='{'ready' if ready else ''}'>{html.escape(r['waiting'])}</td>"
@@ -451,7 +459,7 @@ def render_md(data: dict, path: Path) -> None:
     for r in data["rows"]:
         title = md_escape(trunc(r["title"], 60))
         lines.append(
-            f"| [#{r['number']}]({r['url']}) | {title} | {r['author']} | {r['age']}h "
+            f"| [#{r['number']}]({r['url']}) | {title} | {r['author']} | {fmt_hours(r['age'])} "
             f"| {r['ci_label']} | {REVIEW_WORD.get(r['review'], r['review'])} | {r['waiting']} |"
         )
     if not data["rows"]:
