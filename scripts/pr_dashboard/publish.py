@@ -23,7 +23,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 INTRO = "***simple PR status display for humans...*** - **https://mflux-community.github.io/mflux-pr-dashboard/**"
 
 
