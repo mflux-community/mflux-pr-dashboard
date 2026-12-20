@@ -2,11 +2,12 @@ name: PR dashboard
 
 # Standalone version. Reads PRs from vars.SOURCE_REPO. Deploys the site to GitHub Pages
 # and updates the discussion body in this repo. No branch holds the site.
-# It uses the default GITHUB_TOKEN. No PAT is needed.
+# The Pages deploy uses GITHUB_TOKEN. The discussion update needs the PAT secret DASHBOARD_TOKEN.
 #
 # One-time setup: run `just site-setup` (Pages source = GitHub Actions).
 #
 # Settings > Secrets and variables > Actions:
+#   secret DASHBOARD_TOKEN         PAT with discussions write on this repo
 #   var    SOURCE_REPO             default mflux-community/mflux
 #   var    DASHBOARD_DISCUSSION_ID discussion node ID (leave empty to find-or-create by title)
 #   var    DASHBOARD_TITLE         default "PR Dashboard (test)"
@@ -64,6 +65,8 @@ jobs:
 
       - name: Update discussion
         env:
+          # GITHUB_TOKEN cannot run updateDiscussion, so this step uses the PAT (discussions write).
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
           DASHBOARD_DISCUSSION_ID: ${{ vars.DASHBOARD_DISCUSSION_ID }}
           DASHBOARD_TITLE: ${{ vars.DASHBOARD_TITLE || 'PR Dashboard (test)' }}
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}

@@ -42,7 +42,7 @@ just dashboard-publish   # push to the TEST discussion and branch from .env
 
 ## Site
 
-The workflow deploys the site to GitHub Pages as a build artifact. No branch holds it. Run `just site-setup` once. The workflow uses the default `GITHUB_TOKEN`, so it needs no PAT.
+The workflow deploys the site to GitHub Pages as a build artifact. No branch holds it. Run `just site-setup` once. The Pages deploy uses the default `GITHUB_TOKEN`. The discussion update needs the secret `DASHBOARD_TOKEN` (a PAT with discussions write), because `GITHUB_TOKEN` cannot run `updateDiscussion`.
 
 ## GitHub Actions setup (optional)
 
