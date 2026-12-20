@@ -3,7 +3,6 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 source_repo := env_var_or_default("SOURCE_REPO", "mflux-community/mflux")
 publish_repo := env_var_or_default("PUBLISH_REPO", "mflux-community/mflux")
-site_repo := env_var_or_default("SITE_REPO", "mflux-dev/mflux-pr-dashboard")
 mflux_dir := env_var_or_default("MFLUX_DIR", "../mflux-upstream")
 
 # Shared files. The master copy is in mflux. Do not edit these here without a plan to port the change back.
@@ -38,40 +37,26 @@ dashboard:
     uv run python scripts/pr_dashboard/generate.py --repo "{{source_repo}}" --out out
     @echo "Open out/pr-dashboard.png"
 
-# Generate, then publish to the TEST discussion and branch, and refresh the GitHub Pages site, from .env.
+# Run the "PR dashboard" workflow on GitHub (publishes the site and the discussion) and wait for it.
+# It runs the code on the default branch, so push first.
 dashboard-publish:
     #!/usr/bin/env bash
     set -euo pipefail
-    branch="${DASHBOARD_BRANCH:-pr-dashboard-test}"
-    site_branch="${SITE_BRANCH:-pr-dashboard-site-test}"
-    title="${DASHBOARD_TITLE:-PR Dashboard (test)}"
-    if [ "${ALLOW_PROD:-0}" != "1" ]; then
-      [ "$branch" != "pr-dashboard" ] || { echo "Refusing live branch 'pr-dashboard'. Set DASHBOARD_BRANCH or ALLOW_PROD=1."; exit 1; }
-      [ "$site_branch" != "pr-dashboard-site" ] || { echo "Refusing live site branch 'pr-dashboard-site'. Set SITE_BRANCH or ALLOW_PROD=1."; exit 1; }
-      [ "$title" != "PR Dashboard" ] || { echo "Refusing live title 'PR Dashboard'. Set DASHBOARD_TITLE or ALLOW_PROD=1."; exit 1; }
-    fi
-    out="$(mktemp -d)"
-    trap 'rm -rf "$out"' EXIT
-    uv run python scripts/pr_dashboard/generate.py --repo "{{source_repo}}" --out "$out"
-    args=(--repo "{{publish_repo}}" --out "$out" --title "$title" --branch "$branch")
-    [ -z "${DASHBOARD_DISCUSSION_ID:-}" ] || args+=(--discussion-id "$DASHBOARD_DISCUSSION_ID")
-    echo "Publishing to {{publish_repo}}: branch=$branch title=$title discussion=${DASHBOARD_DISCUSSION_ID:-<find-or-create>}"
-    uv run python scripts/pr_dashboard/publish.py "${args[@]}"
-    echo "Publishing site to {{site_repo}}: branch=$site_branch"
-    uv run python scripts/pr_dashboard/publish_site.py --repo "{{site_repo}}" --out "$out" --branch "$site_branch"
+    repo="{{publish_repo}}"
+    gh workflow run pr-dashboard.yml -R "$repo"
+    sleep 5
+    id=$(gh run list -R "$repo" -w pr-dashboard.yml -L 1 --json databaseId --jq '.[0].databaseId')
+    gh run watch "$id" -R "$repo" --exit-status
 
-# One-time: turn on GitHub Pages for SITE_REPO from SITE_BRANCH. Run `just dashboard-publish` first, so the branch exists.
+# One-time: set the GitHub Pages source of PUBLISH_REPO to GitHub Actions.
 site-setup:
     #!/usr/bin/env bash
     set -euo pipefail
-    branch="${SITE_BRANCH:-pr-dashboard-site-test}"
-    repo="{{site_repo}}"
+    repo="{{publish_repo}}"
     if gh api "repos/$repo/pages" >/dev/null 2>&1; then
-      gh api "repos/$repo/pages" -X PUT -f "source[branch]=$branch" -f "source[path]=/" >/dev/null
-      echo "Updated Pages source to $branch"
+      gh api "repos/$repo/pages" -X PUT -f build_type=workflow >/dev/null
     else
-      gh api "repos/$repo/pages" -X POST -f "source[branch]=$branch" -f "source[path]=/" >/dev/null
-      echo "Enabled Pages from $branch"
+      gh api "repos/$repo/pages" -X POST -f build_type=workflow >/dev/null
     fi
     gh api "repos/$repo/pages" --jq '"Site: " + .html_url'
 

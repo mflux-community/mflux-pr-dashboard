@@ -14,15 +14,14 @@ just dashboard           # local preview: out/pr-dashboard.png
 just dashboard-publish   # push to the TEST discussion and branch from .env
 ```
 
-`dashboard-publish` refuses the live branch `pr-dashboard` and the live title `PR Dashboard` unless `ALLOW_PROD=1`.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
 | `just dashboard` | Generate PNG, HTML, Markdown and JSON in `out/`. Read-only. |
-| `just dashboard-publish` | Generate and publish to the test target in `.env`: PNG branch, discussion and the Pages site. |
-| `just site-setup` | One time. Turn on GitHub Pages for `SITE_REPO` from `SITE_BRANCH`. |
+| `just dashboard-publish` | Run the `PR dashboard` workflow on GitHub and wait. It deploys the Pages site and updates the discussion. Push first. |
+| `just site-setup` | One time. Set the Pages source of `PUBLISH_REPO` to GitHub Actions. |
 | `just labels [pr]` | Dry run of label hygiene. |
 | `just labels-apply [pr]` | Write labels on real PRs in `SOURCE_REPO`. |
 | `just alert <pr> [--dry-run]` | Post a new-contributor alert to the test discussion. |
@@ -43,7 +42,7 @@ just dashboard-publish   # push to the TEST discussion and branch from .env
 
 ## Site
 
-`dashboard-publish` also writes `index.html`, the PNG and the JSON to the branch `SITE_BRANCH` of `SITE_REPO`. GitHub Pages serves that branch. Run `just dashboard-publish`, then `just site-setup` once.
+The workflow deploys the site to GitHub Pages as a build artifact. No branch holds it. Run `just site-setup` once. The workflow uses the default `GITHUB_TOKEN`, so it needs no PAT.
 
 ## GitHub Actions setup (optional)
 

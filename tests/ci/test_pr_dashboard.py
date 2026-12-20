@@ -156,33 +156,3 @@ def test_rank_commenters_orders_by_count_then_first_comment():
     reviews = [item("alice", "2026-01-04"), item("bob", "2026-01-05"), item("coderabbitai", "2026-01-01")]
     # bob has 2; carol and alice have 1 each, carol commented first. Author and bot are dropped.
     assert generate.rank_commenters(comments, reviews, "me") == ["bob", "carol", "alice"]
-
-
-publish_site = _load("publish_site")
-
-
-@pytest.mark.fast
-def test_site_branch_with_foreign_file_is_refused(monkeypatch):
-    def fake_api(method, path, payload=None):
-        if "git/ref/" in path:
-            return {"object": {"sha": "c1"}}
-        if "git/commits/" in path:
-            return {"tree": {"sha": "t1"}}
-        return {"tree": [{"path": "README.md", "type": "blob"}], "truncated": False}
-
-    monkeypatch.setattr(publish_site, "gh_api", fake_api)
-    with pytest.raises(RuntimeError, match="not site files"):
-        publish_site.validated_branch_sha("o/r", "main")
-
-
-@pytest.mark.fast
-def test_site_branch_with_only_site_files_is_accepted(monkeypatch):
-    def fake_api(method, path, payload=None):
-        if "git/ref/" in path:
-            return {"object": {"sha": "c1"}}
-        if "git/commits/" in path:
-            return {"tree": {"sha": "t1"}}
-        return {"tree": [{"path": n, "type": "blob"} for n in sorted(publish_site.ALLOWED)], "truncated": False}
-
-    monkeypatch.setattr(publish_site, "gh_api", fake_api)
-    assert publish_site.validated_branch_sha("o/r", "b") == "c1"

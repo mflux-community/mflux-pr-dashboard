@@ -1,18 +1,15 @@
 name: PR dashboard
 
-# Standalone version. Reads PRs from vars.SOURCE_REPO and publishes the PNG branch and the
-# discussion body to vars.PUBLISH_REPO. The publish token is a PAT because the default
-# GITHUB_TOKEN of this repo cannot write to another repo.
+# Standalone version. Reads PRs from vars.SOURCE_REPO. Deploys the site to GitHub Pages
+# and updates the discussion body in this repo. No branch holds the site.
+# It uses the default GITHUB_TOKEN. No PAT is needed.
+#
+# One-time setup: run `just site-setup` (Pages source = GitHub Actions).
 #
 # Settings > Secrets and variables > Actions:
-#   secret DASHBOARD_TOKEN         PAT: contents + discussions write on PUBLISH_REPO
 #   var    SOURCE_REPO             default mflux-community/mflux
-#   var    PUBLISH_REPO            default mflux-community/mflux
-#   var    DASHBOARD_DISCUSSION_ID test discussion node ID (leave empty to find-or-create by title)
+#   var    DASHBOARD_DISCUSSION_ID discussion node ID (leave empty to find-or-create by title)
 #   var    DASHBOARD_TITLE         default "PR Dashboard (test)"
-#   var    DASHBOARD_BRANCH        default pr-dashboard-test
-#   var    SITE_REPO               default mflux-dev/mflux-pr-dashboard (the PAT needs contents write there)
-#   var    SITE_BRANCH             default pr-dashboard-site-test (run `just site-setup` once for Pages)
 #   var    SCHEDULE_ENABLED        "true" to turn on the 10-minute schedule
 on:
   schedule:
@@ -21,6 +18,9 @@ on:
 
 permissions:
   contents: read
+  discussions: write
+  pages: write
+  id-token: write
 
 # Never cancel a run mid-publish; publishers never overlap.
 concurrency:
@@ -31,6 +31,11 @@ jobs:
   dashboard:
     if: github.event_name == 'workflow_dispatch' || vars.SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -40,20 +45,29 @@ jobs:
           version: "0.12.4"
       - run: uv sync --locked --no-dev
 
-      - name: Generate and publish
+      - name: Generate
         env:
-          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
           SOURCE_REPO: ${{ vars.SOURCE_REPO || 'mflux-community/mflux' }}
-          PUBLISH_REPO: ${{ vars.PUBLISH_REPO || 'mflux-community/mflux' }}
+        run: |
+          uv run python scripts/pr_dashboard/generate.py --repo "$SOURCE_REPO" --out "$RUNNER_TEMP/out"
+          mkdir -p "$RUNNER_TEMP/site"
+          cp "$RUNNER_TEMP/out/pr-dashboard.html" "$RUNNER_TEMP/site/index.html"
+          cp "$RUNNER_TEMP/out/pr-dashboard.png" "$RUNNER_TEMP/out/pr-dashboard.json" "$RUNNER_TEMP/site/"
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+      - name: Deploy site
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+
+      - name: Update discussion
+        env:
           DASHBOARD_DISCUSSION_ID: ${{ vars.DASHBOARD_DISCUSSION_ID }}
           DASHBOARD_TITLE: ${{ vars.DASHBOARD_TITLE || 'PR Dashboard (test)' }}
-          DASHBOARD_BRANCH: ${{ vars.DASHBOARD_BRANCH || 'pr-dashboard-test' }}
-          SITE_REPO: ${{ vars.SITE_REPO || 'mflux-dev/mflux-pr-dashboard' }}
-          SITE_BRANCH: ${{ vars.SITE_BRANCH || 'pr-dashboard-site-test' }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
         run: |
-          out="$(mktemp -d)"
-          uv run python scripts/pr_dashboard/generate.py --repo "$SOURCE_REPO" --out "$out"
-          args=(--repo "$PUBLISH_REPO" --out "$out" --title "$DASHBOARD_TITLE" --branch "$DASHBOARD_BRANCH")
+          args=(--repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/out" --title "$DASHBOARD_TITLE" --image-url "${PAGE_URL}pr-dashboard.png?v=$GITHUB_RUN_ID")
           [ -z "$DASHBOARD_DISCUSSION_ID" ] || args+=(--discussion-id "$DASHBOARD_DISCUSSION_ID")
           uv run python scripts/pr_dashboard/publish.py "${args[@]}"
-          uv run python scripts/pr_dashboard/publish_site.py --repo "$SITE_REPO" --out "$out" --branch "$SITE_BRANCH"

@@ -180,6 +180,7 @@ def main() -> int:
     parser.add_argument("--discussion-id", default=None, help="override; otherwise find-or-create by title")
     parser.add_argument("--title", default="PR Dashboard")
     parser.add_argument("--branch", default="pr-dashboard")
+    parser.add_argument("--image-url", default=None, help="embed this image URL and skip the image branch")
     args = parser.parse_args()
 
     out = Path(args.out)
@@ -189,9 +190,13 @@ def main() -> int:
         return 1
 
     discussion_id = args.discussion_id or find_or_create_discussion(args.repo, args.title)
-    sha = publish_image(args.repo, png, args.branch)
-    # Pin the image to the commit, not the branch, so the post always shows the exact image published.
-    raw = f"https://raw.githubusercontent.com/{args.repo}/{sha}/pr-dashboard.png"
+    if args.image_url:
+        sha = "pages"
+        raw = args.image_url
+    else:
+        sha = publish_image(args.repo, png, args.branch)
+        # Pin the image to the commit, not the branch, so the post always shows the exact image published.
+        raw = f"https://raw.githubusercontent.com/{args.repo}/{sha}/pr-dashboard.png"
     body = f"![mflux PR dashboard]({raw})"
     url = update_discussion(discussion_id, body)
     print(f"published {sha[:12]} → {url}")
