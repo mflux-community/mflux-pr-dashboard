@@ -10,7 +10,7 @@ One line is one workflow run. Each line is a JSON object.
 
 1. Only append lines. Never edit a line. Never delete a line. Never re-order lines.
 2. Only GitHub Actions can append to the file. Do not append from a local machine.
-3. Do not run any command that writes to `data/ci_runs.jsonl` on a local machine. This includes `just dashboard-publish`.
+3. Do not run any command that writes to `data/ci_runs.jsonl` on a local machine. You can run `just dashboard-publish` by hand. It starts the `PR dashboard` workflow on GitHub, and the workflow appends the lines.
 4. Do not rewrite the history of this file. Do not squash, rebase or force-push commits that change it.
 5. Do not add a line that has a `run_id` that is already in the file.
 6. If a line is wrong, do not change it. Append a new line with the same `run_id` and `"supersedes": true`. Then ask a maintainer to review.
