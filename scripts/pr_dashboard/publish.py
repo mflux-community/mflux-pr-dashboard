@@ -24,6 +24,9 @@ import tempfile
 from pathlib import Path
 
 
+INTRO = "***simple PR status display for humans...*** - **https://mflux-community.github.io/mflux-pr-dashboard/**"
+
+
 def _run_gh(cmd: list[str], payload: dict | None) -> subprocess.CompletedProcess:
     """Run gh, sending the JSON payload through a temp file that is always removed."""
     if payload is None:
@@ -197,7 +200,7 @@ def main() -> int:
         sha = publish_image(args.repo, png, args.branch)
         # Pin the image to the commit, not the branch, so the post always shows the exact image published.
         raw = f"https://raw.githubusercontent.com/{args.repo}/{sha}/pr-dashboard.png"
-    body = f"![mflux PR dashboard]({raw})"
+    body = f"{INTRO}\n\n![mflux PR dashboard]({raw})"
     url = update_discussion(discussion_id, body)
     print(f"published {sha[:12]} → {url}")
     return 0
