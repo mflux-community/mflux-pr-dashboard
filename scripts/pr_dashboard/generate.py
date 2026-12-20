@@ -428,7 +428,7 @@ td.ready{{color:#2da44e;font-weight:700}} a{{color:#0969da;text-decoration:none}
 </style><script>setTimeout(function(){{location.reload()}},300000)</script></head><body>
 <h1>mflux PR dashboard</h1>
 <div class='meta'>{html.escape(data["repo"])} · generated {html.escape(data["generated"])} UTC</div>
-<div class='summary'>{c["open"]} open · {c["ready"]} ready to merge · {c["author"]} waiting on author · {c["reviewer"]} waiting on reviewer · {c["ci"]} blocked on CI/approval</div>
+<div class='summary'>{c["open"]} open · {c["ready"]} ready to merge · {c["author"]} waiting on dev · {c["reviewer"]} waiting on reviewer · {c["ci"]} blocked on CI/approval</div>
 <div class='scroll'><table><thead><tr><th>#</th><th>Title</th><th>Author</th><th>Age</th><th>Last</th><th>CI</th><th>Review</th><th>Waiting on</th><th>Reviewer(s)</th></tr></thead>
 <tbody>{"".join(rows_html) if rows_html else "<tr><td colspan='9'>No open pull requests.</td></tr>"}</tbody></table></div>
 <hr style='border:0;border-top:1px solid #d0d7de;margin:0'>
